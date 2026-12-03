@@ -349,6 +349,11 @@ module.exports = {
                 return await massBan.handleButton(interaction);
             }
 
+            if (interaction.isButton() && interaction.customId.startsWith("leaveall:")) {
+                const leaveAll = interaction.client.commands.get("leaveall");
+                return await leaveAll?.handleButton(interaction);
+            }
+
             if (interaction.customId?.startsWith("shop:")) {
                 return await shopTickets.handleInteraction(interaction);
             }

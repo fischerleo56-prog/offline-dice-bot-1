@@ -53,8 +53,28 @@ function protectionReason(guild, member, whitelist, { skipBots = true } = {}) {
 }
 
 async function fetchMembers(guild) {
-    await guild.members.fetch();
-    return [...guild.members.cache.values()];
+    const members = new Map();
+    let after;
+
+    // Use Discord's REST member-list route instead of Gateway opcode 8.
+    // Discord rate-limits full member requests over the Gateway.
+    while (true) {
+        const options = { limit: 1000 };
+        if (after) options.after = after;
+
+        const page = await guild.members.list(options);
+        const batch = [...page.values()];
+        for (const member of batch) members.set(member.id, member);
+
+        if (batch.length < 1000) break;
+        const nextAfter = batch[batch.length - 1]?.id;
+        if (!nextAfter || nextAfter === after) {
+            throw new Error("Discord returned an incomplete member list; try again shortly.");
+        }
+        after = nextAfter;
+    }
+
+    return [...members.values()];
 }
 
 function shuffle(list) {

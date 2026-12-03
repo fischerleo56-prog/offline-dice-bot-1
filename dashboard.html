@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot Dashboard</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--text:#e8eaf0;--mute:#9aa3b2;--acc:#5865f2;--ok:#3ba55d;--bad:#ed4245}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0;flex:1}
+main{max-width:980px;margin:0 auto;padding:16px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+nav button{background:var(--card);color:var(--mute);border:1px solid var(--line);padding:8px 14px;border-radius:8px;cursor:pointer}
+nav button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.card h2{margin:0 0 4px;font-size:16px}
+.hint{color:var(--mute);font-size:13px;margin:0 0 12px}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{width:100%;background:#0f1218;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font:inherit}
+textarea{min-height:80px;resize:vertical}
+input[type=checkbox]{width:auto}
+input[type=color]{padding:2px;height:38px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+button.btn{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font:inherit}
+button.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+button.btn.bad{background:var(--bad)}
+button.btn.ok{background:var(--ok)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.item{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;background:#12151b}
+.chk{display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--text);font-size:14px}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#262b36}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#222833;border:1px solid var(--line);padding:10px 16px;border-radius:10px;display:none;z-index:9}
+#login{max-width:340px;margin:12vh auto;padding:0 16px}
+.roles{display:flex;flex-wrap:wrap;gap:6px}
+.roles label{display:flex;align-items:center;gap:6px;margin:0;padding:4px 10px;border:1px solid var(--line);border-radius:99px;color:var(--text);cursor:pointer}
+.hidden{display:none!important}
+.avatar{width:24px;height:24px;border-radius:50%;vertical-align:middle;margin-right:8px;background:#262b36}
+.pill.wl{background:#1f3d2b;color:#7ee2a0}.pill.prot{background:#3a2f1a;color:#f0c674}.pill.bot{background:#262b36}
+.bar{height:10px;background:#0f1218;border:1px solid var(--line);border-radius:99px;overflow:hidden;margin:10px 0}
+.bar>div{height:100%;background:var(--bad);width:0;transition:width .3s}
+.warn{border-color:var(--bad)}
+.stat{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.radio{display:flex;gap:8px;align-items:center;margin:8px 0;color:var(--text);font-size:14px}
+.radio input{width:auto}
+tr.sel td{background:#1d2130}
+</style>
+</head>
+<body>
+
+<div id="login" class="hidden">
+  <div class="card">
+    <h2>Dashboard login</h2>
+    <p class="hint">Password from the DASHBOARD_PASSWORD environment variable.</p>
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+    <div class="actions"><button class="btn" id="loginBtn">Log in</button></div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <h1>🤖 Bot Dashboard <span class="pill" id="botName"></span></h1>
+    <select id="guildSel" style="width:auto;min-width:200px"></select>
+    <button class="btn ghost" id="logoutBtn">Logout</button>
+  </header>
+  <main>
+    <nav id="tabs"></nav>
+    <div id="view"></div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+let G = null;      // aktuelle Serverdaten
+let guildId = "";
+let tab = "shop";
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) e.append(kid instanceof Node ? kid : document.createTextNode(kid ?? ""));
+  return e;
+}
+function toast(msg, bad) {
+  const t = $("#toast"); t.textContent = msg; t.style.borderColor = bad ? "var(--bad)" : "var(--line)";
+  t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3500);
+}
+async function api(path, method = "GET", body) {
+  const res = await fetch("/api/dashboard" + path, {
+    method, credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Dashboard": "1" },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== "/login") { showLogin(); throw new Error("Not logged in"); }
+  if (!res.ok) throw new Error(data.error || "Error " + res.status);
+  return data;
+}
+async function run(fn, okMsg) {
+  try { const r = await fn(); if (okMsg) toast(okMsg); return r; } catch (e) { toast("❌ " + e.message, true); }
+}
+
+function showLogin() { $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); }
+$("#loginBtn").onclick = () => run(async () => {
+  await api("/login", "POST", { password: $("#pw").value }); $("#pw").value = ""; await boot();
+});
+$("#pw").addEventListener("keydown", e => { if (e.key === "Enter") $("#loginBtn").click(); });
+$("#logoutBtn").onclick = async () => { await api("/logout", "POST").catch(() => {}); showLogin(); };
+
+async function boot() {
+  let info;
+  try { info = await api("/guilds"); } catch { return showLogin(); }
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#botName").textContent = info.botName || "offline";
+  const sel = $("#guildSel"); sel.replaceChildren();
+  info.guilds.forEach(g => sel.append(el("option", { value: g.id }, g.name)));
+  guildId = localStorage.getItem("guild") && info.guilds.some(g => g.id === localStorage.getItem("guild")) ? localStorage.getItem("guild") : (info.guilds[0]?.id || "");
+  sel.value = guildId;
+  sel.onchange = () => { guildId = sel.value; localStorage.setItem("guild", guildId); load(); };
+  if (!guildId) { $("#view").replaceChildren(el("p", {}, "The bot is not on any server.")); return; }
+  renderTabs(); load();
+}
+async function load() { G = await run(() => api("/guild/" + guildId)); if (G) render(); }
+
+const TABS = [["shop", "🛒 Shop & channels"], ["products", "📦 Products"], ["payments", "💳 Payment methods"], ["orders", "🧾 Orders"], ["kick", "👢 Kick & whitelist"], ["funcs", "⚙️ Features"]];
+function renderTabs() {
+  const nav = $("#tabs"); nav.replaceChildren();
+  TABS.forEach(([id, name]) => nav.append(el("button", { class: id === tab ? "on" : "", onclick: () => { tab = id; renderTabs(); load(); } }, name)));
+}
+function render() {
+  const v = $("#view"); v.replaceChildren();
+  ({ shop: renderShop, products: renderProducts, payments: renderPayments, orders: renderOrders, kick: renderKick, funcs: renderFuncs })[tab](v);
+}
+
+function field(label, input) { return el("div", {}, el("label", {}, label), input); }
+function channelSelect(value, withNone = true) {
+  const s = el("select", {}, withNone ? el("option", { value: "" }, "— not set —") : []);
+  G.channels.forEach(c => s.append(el("option", { value: c.id }, "#" + c.name)));
+  s.value = value || ""; return s;
+}
+function roleChecks(selected) {
+  const box = el("div", { class: "roles" });
+  G.roles.forEach(r => box.append(el("label", {}, el("input", { type: "checkbox", value: r.id, checked: selected.includes(r.id) ? "" : false }), r.name)));
+  box.values = () => [...box.querySelectorAll("input:checked")].map(i => i.value);
+  return box;
+}
+
+// ---------- Shop & Kanäle ----------
+function renderShop(v) {
+  const s = G.settings;
+  const shopCh = channelSelect(s.shopChannelId), codeCh = channelSelect(s.codeChannelId);
+  const keyword = el("input", { value: s.ticketKeyword });
+  const color = el("input", { type: "color", value: s.color });
+  const title = el("input", { value: s.shopTitle });
+  const desc = el("textarea", {}, s.shopDescription);
+  const buy = el("input", { value: s.buyInfo });
+  const pTitle = el("input", { value: s.panelTitle });
+  const pDesc = el("textarea", {}, s.panelDescription);
+  const roles = roleChecks(s.staffRoleIds);
+
+  v.append(el("div", { class: "card" },
+    el("h2", {}, "Channels"),
+    el("p", { class: "hint" }, "Shop channel = where the catalog with images is shown. Code channel = private channel (staff only!) where submitted codes are sent."),
+    el("div", { class: "row" }, field("Shop channel (catalog)", shopCh), field("Private code channel", codeCh)),
+    el("label", {}, "Staff roles (pinged on payment/code, may confirm sales)"), roles
+  ));
+  v.append(el("div", { class: "card" },
+    el("h2", {}, "Ticket detection"),
+    el("p", { class: "hint" }, "Every new ticket channel whose name contains this keyword (e.g. 228-buy-ticket) automatically gets the product and payment method selection."),
+    field("Keyword in channel name", keyword),
+    el("div", { class: "row" }, field("Panel title in ticket", pTitle), field("Embed color", color)),
+    field("Panel text in ticket", pDesc)
+  ));
+  v.append(el("div", { class: "card" },
+    el("h2", {}, "Catalog texts"),
+    el("div", { class: "row" }, field("Title", title), field("How to buy (hint)", buy)),
+    field("Description", desc),
+    el("div", { class: "actions" },
+      el("button", { class: "btn", onclick: () => run(async () => {
+        G.settings = await api(`/guild/${guildId}/settings`, "PUT", {
+          shopChannelId: shopCh.value, codeChannelId: codeCh.value, ticketKeyword: keyword.value, staffRoleIds: roles.values(),
+          color: color.value, shopTitle: title.value, shopDescription: desc.value, buyInfo: buy.value, panelTitle: pTitle.value, panelDescription: pDesc.value
+        });
+      }, "✅ Saved") }, "Save"),
+      el("button", { class: "btn ok", onclick: () => run(() => api(`/guild/${guildId}/post-catalog`, "POST"), "✅ Catalog posted / updated") }, "📣 Post / update catalog in shop channel")
+    ),
+    el("p", { class: "hint" }, "Save first, then post. Posting again updates the existing catalog messages.")
+  ));
+}
+
+// ---------- Produkte ----------
+function renderProducts(v) {
+  let list = G.products.map(p => ({ ...p }));
+  const holder = el("div");
+  const draw = () => {
+    holder.replaceChildren();
+    list.forEach((p, i) => {
+      const bind = (key, input) => { input.oninput = () => p[key] = input.value; return input; };
+      const stock = el("input", { type: "checkbox", checked: p.inStock !== false ? "" : false });
+      stock.onchange = () => p.inStock = stock.checked;
+      holder.append(el("div", { class: "item" },
+        el("div", { class: "row" },
+          field("Name", bind("name", el("input", { value: p.name || "" }))),
+          field("Price (text, e.g. €5.00)", bind("price", el("input", { value: p.price || "" }))),
+          field("Emoji (optional)", bind("emoji", el("input", { value: p.emoji || "" }))),
+          field("Stock (empty = unlimited)", bind("stock", el("input", { type: "number", min: "0", step: "1", value: p.stock ?? "", placeholder: "e.g. 10" })))
+        ),
+        field("Description", bind("description", el("textarea", {}, p.description || ""))),
+        field("Image URL (https://…)", bind("imageUrl", el("input", { value: p.imageUrl || "", placeholder: "https://i.imgur.com/…png" }))),
+        el("label", { class: "chk" }, stock, "In stock (only used when stock is empty)"),
+        el("div", { class: "actions" },
+          el("button", { class: "btn ghost", onclick: () => { if (i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; draw(); } } }, "↑"),
+          el("button", { class: "btn ghost", onclick: () => { if (i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; draw(); } } }, "↓"),
+          el("button", { class: "btn bad", onclick: () => { list.splice(i, 1); draw(); } }, "Delete")
+        )
+      ));
+    });
+    if (!list.length) holder.append(el("p", { class: "hint" }, "No products yet."));
+  };
+  draw();
+  v.append(el("div", { class: "card" },
+    el("h2", {}, "Products (max. 25)"),
+    el("p", { class: "hint" }, "Images: upload them to a Discord channel (copy the image link) or use imgur. Then post the catalog again under “Shop & channels”. Stock goes down automatically when a seller confirms a sale."),
+    holder,
+    el("div", { class: "actions" },
+      el("button", { class: "btn ghost", onclick: () => { if (list.length < 25) { list.push({ name: "New product", price: "", inStock: true }); draw(); } } }, "➕ Add product"),
+      el("button", { class: "btn", onclick: () => run(async () => { G.products = await api(`/guild/${guildId}/products`, "PUT", { products: list }); list = G.products.map(p => ({ ...p })); draw(); }, "✅ Products saved") }, "Save")
+    )
+  ));
+}
+
+// ---------- Zahlungsarten ----------
+function renderPayments(v) {
+  let list = G.paymentMethods.map(m => ({ ...m }));
+  const holder = el("div");
+  const draw = () => {
+    holder.replaceChildren();
+    list.forEach((m, i) => {
+      const bind = (key, input) => { input.oninput = () => m[key] = input.value; return input; };
+      const en = el("input", { type: "checkbox", checked: m.enabled ? "" : false }); en.onchange = () => m.enabled = en.checked;
+      const code = el("input", { type: "checkbox", checked: m.askCode ? "" : false }); code.onchange = () => m.askCode = code.checked;
+      holder.append(el("div", { class: "item" },
+        el("div", { class: "row" },
+          field("Name", bind("label", el("input", { value: m.label || "" }))),
+          field("Emoji", bind("emoji", el("input", { value: m.emoji || "" })))
+        ),
+        field("Instructions for the customer (IBAN, LTC address, …)", bind("instructions", el("textarea", {}, m.instructions || ""))),
+        el("label", { class: "chk" }, en, "Enabled (selectable in tickets)"),
+        el("label", { class: "chk" }, code, "Customer can send a code (“Send code” button, e.g. Paysafe)"),
+        el("div", { class: "actions" }, el("button", { class: "btn bad", onclick: () => { list.splice(i, 1); draw(); } }, "Delete"))
+      ));
+    });
+  };
+  draw();
+  v.append(el("div", { class: "card" },
+    el("h2", {}, "Payment methods"),
+    el("p", { class: "hint" }, "The customer sees this in the ticket after choosing the payment method. Enter your real details here."),
+    holder,
+    el("div", { class: "actions" },
+      el("button", { class: "btn ghost", onclick: () => { if (list.length < 25) { list.push({ label: "New payment method", enabled: true, askCode: false, instructions: "" }); draw(); } } }, "➕ Add payment method"),
+      el("button", { class: "btn", onclick: () => run(async () => { G.paymentMethods = await api(`/guild/${guildId}/payments`, "PUT", { paymentMethods: list }); list = G.paymentMethods.map(m => ({ ...m })); draw(); }, "✅ Payment methods saved") }, "Save")
+    )
+  ));
+}
+
+// ---------- Bestellungen ----------
+const STATUS = { open: "open", awaiting_payment: "awaiting payment", paid_claimed: "customer says: paid", code_sent: "code sent", confirmed: "sale confirmed ✅", rejected: "rejected", closed: "closed" };
+function renderOrders(v) {
+  const rows = G.orders.map(o => {
+    const p = G.products.find(x => x.id === o.productId), m = G.paymentMethods.find(x => x.id === o.methodId);
+    return el("tr", {},
+      el("td", {}, new Date(o.createdAt).toLocaleString("en-GB")),
+      el("td", {}, o.userId || "—"),
+      el("td", {}, p ? p.name : "—"),
+      el("td", {}, m ? m.label : "—"),
+      el("td", {}, STATUS[o.status] || o.status),
+      el("td", {}, o.quantity ? String(o.quantity) : ""),
+      el("td", {}, o.codeMasked || "")
+    );
+  });
+  v.append(el("div", { class: "card" },
+    el("h2", {}, "Latest orders"),
+    el("p", { class: "hint" }, "For security the full code is only shown in the private code channel; here you only see the beginning."),
+    rows.length ? el("div", { style: "overflow:auto" }, el("table", {}, el("thead", {}, el("tr", {}, ["Time", "User ID", "Product", "Payment", "Status", "Qty", "Code"].map(h => el("th", {}, h)))), el("tbody", {}, rows))) : el("p", {}, "No orders yet."),
+    el("div", { class: "actions" }, el("button", { class: "btn ghost", onclick: load }, "🔄 Refresh"))
+  ));
+}
+
+// ---------- Kick & Whitelist ----------
+const K = { members: [], whitelist: { users: [], roles: [] }, selected: new Set(), search: "", filter: "all", page: 0, canKick: true, poll: null };
+const PAGE = 40;
+
+function renderKick(v) {
+  const holder = el("div", {}, el("p", { class: "hint" }, "Loading members …"));
+  v.append(holder);
+  run(async () => {
+    const data = await api(`/guild/${guildId}/members`);
+    K.members = data.members; K.whitelist = data.whitelist; K.canKick = data.canKick; K.page = 0;
+    K.selected = new Set([...K.selected].filter(id => K.members.some(m => m.id === id)));
+    drawKick(holder);
+  });
+}
+
+async function saveWhitelist() {
+  K.whitelist = await api(`/guild/${guildId}/whitelist`, "PUT", K.whitelist);
+}
+function protectedLabel(m) {
+  const wl = K.whitelist.users.includes(m.id);
+  if (wl) return el("span", { class: "pill wl" }, "✅ whitelisted");
+  return ({ whitelist: el("span", { class: "pill wl" }, "✅ whitelist role"), owner: el("span", { class: "pill prot" }, "👑 owner"), admin: el("span", { class: "pill prot" }, "🛡️ admin"),
+    unkickable: el("span", { class: "pill prot" }, "🔒 role above bot"), bot: el("span", { class: "pill bot" }, "🤖 bot") })[m.protected] || "";
+}
+
+function drawKick(holder) {
+  holder.replaceChildren();
+  const wlSet = new Set(K.whitelist.users);
+
+  // ----- Whitelist roles -----
+  const roles = roleChecks(K.whitelist.roles);
+  holder.append(el("div", { class: "card" },
+    el("h2", {}, "✅ Whitelist"),
+    el("p", { class: "hint" }, "Whitelisted people are NEVER kicked – not by “kick all”, not by “kick X”, not when selected. Click “Whitelist” in the member list below to protect single people. Here you can protect whole roles (e.g. Staff, Booster)."),
+    el("label", {}, "Whitelisted roles (everyone with one of these roles is safe)"), roles,
+    el("div", { class: "actions" },
+      el("button", { class: "btn", onclick: () => run(async () => { K.whitelist.roles = roles.values(); await saveWhitelist(); drawKick(holder); }, "✅ Whitelist saved") }, "Save roles"),
+      el("span", { class: "pill wl" }, `${K.whitelist.users.length} people + ${K.whitelist.roles.length} roles whitelisted`)
+    )
+  ));
+
+  // ----- Kick settings -----
+  holder.append(kickCard(holder));
+
+  // ----- Members -----
+  const q = K.search.toLowerCase();
+  let list = K.members.filter(m => (!q || m.name.toLowerCase().includes(q) || m.username.toLowerCase().includes(q) || m.id.includes(q))
+    && (K.filter === "all" || (K.filter === "wl" && wlSet.has(m.id)) || (K.filter === "sel" && K.selected.has(m.id)) || (K.filter === "bots" && m.bot)));
+  const pages = Math.max(1, Math.ceil(list.length / PAGE));
+  K.page = Math.min(K.page, pages - 1);
+  const shown = list.slice(K.page * PAGE, K.page * PAGE + PAGE);
+
+  const search = el("input", { placeholder: "Search name, username or ID …", value: K.search });
+  search.oninput = () => { K.search = search.value; K.page = 0; clearTimeout(search.t); search.t = setTimeout(() => { drawKick(holder); const s = holder.querySelector("input[placeholder^='Search']"); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }, 250); };
+  const filter = el("select", {}, [["all", "All members"], ["wl", "Whitelisted only"], ["sel", "Selected only"], ["bots", "Bots"]].map(([k, n]) => el("option", { value: k }, n)));
+  filter.value = K.filter; filter.onchange = () => { K.filter = filter.value; K.page = 0; drawKick(holder); };
+
+  const rows = shown.map(m => {
+    const sel = el("input", { type: "checkbox", checked: K.selected.has(m.id) ? "" : false });
+    sel.onchange = () => { sel.checked ? K.selected.add(m.id) : K.selected.delete(m.id); drawKick(holder); };
+    const on = wlSet.has(m.id);
+    return el("tr", { class: K.selected.has(m.id) ? "sel" : "" },
+      el("td", {}, sel),
+      el("td", {}, el("img", { class: "avatar", src: m.avatar, loading: "lazy", alt: "" }), m.name, el("span", { class: "hint", style: "margin-left:6px" }, "@" + m.username)),
+      el("td", {}, protectedLabel(m)),
+      el("td", {}, m.joinedAt ? new Date(m.joinedAt).toLocaleDateString("en-GB") : "—"),
+      el("td", {}, el("button", { class: "btn " + (on ? "ok" : "ghost"), style: "padding:5px 10px", onclick: () => run(async () => {
+        K.whitelist.users = on ? K.whitelist.users.filter(id => id !== m.id) : [...K.whitelist.users, m.id];
+        await saveWhitelist(); drawKick(holder);
+      }) }, on ? "✅ Whitelisted" : "Whitelist"))
+    );
+  });
+  const allOnPage = shown.length && shown.every(m => K.selected.has(m.id));
+  const head = el("input", { type: "checkbox", checked: allOnPage ? "" : false });
+  head.onchange = () => { shown.forEach(m => head.checked ? K.selected.add(m.id) : K.selected.delete(m.id)); drawKick(holder); };
+
+  holder.append(el("div", { class: "card" },
+    el("h2", {}, `👥 Members (${K.members.length})`),
+    el("div", { class: "row" }, search, filter),
+    el("div", { class: "stat" },
+      el("span", { class: "pill" }, `${K.selected.size} selected`),
+      el("button", { class: "btn ghost", style: "padding:4px 10px", onclick: () => { list.forEach(m => K.selected.add(m.id)); drawKick(holder); } }, `Select all ${list.length} in list`),
+      el("button", { class: "btn ghost", style: "padding:4px 10px", onclick: () => { K.selected.clear(); drawKick(holder); } }, "Clear selection"),
+      el("button", { class: "btn ghost", style: "padding:4px 10px", onclick: () => run(async () => {
+        const ids = [...K.selected]; K.whitelist.users = [...new Set([...K.whitelist.users, ...ids])]; await saveWhitelist(); drawKick(holder);
+      }, "✅ Selected people whitelisted") }, "✅ Whitelist selected")
+    ),
+    el("div", { style: "overflow:auto" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, head), ["Member", "Status", "Joined", ""].map(h => el("th", {}, h)))), el("tbody", {}, rows))),
+    !rows.length ? el("p", { class: "hint" }, "No members found.") : "",
+    el("div", { class: "actions" },
+      el("button", { class: "btn ghost", onclick: () => { K.page = Math.max(0, K.page - 1); drawKick(holder); } }, "← Back"),
+      el("span", { class: "hint", style: "align-self:center" }, `Page ${K.page + 1} / ${pages}`),
+      el("button", { class: "btn ghost", onclick: () => { K.page = Math.min(pages - 1, K.page + 1); drawKick(holder); } }, "Next →")
+    )
+  ));
+}
+
+const KICK_FORM = { mode: "all", count: 10, order: "random", skipBots: true, reason: "" };
+function kickCard(holder) {
+  const F = KICK_FORM;
+  const out = el("div");
+  const count = el("input", { type: "number", min: "1", step: "1", value: F.count }); count.oninput = () => F.count = count.value;
+  const order = el("select", {}, [["random", "Random"], ["newest", "Newest members first"], ["oldest", "Oldest members first"]].map(([k, n]) => el("option", { value: k }, n)));
+  order.value = F.order; order.onchange = () => F.order = order.value;
+  const reason = el("input", { value: F.reason, placeholder: "empty = no reason" }); reason.oninput = () => F.reason = reason.value;
+  const bots = el("input", { type: "checkbox", checked: F.skipBots ? "" : false }); bots.onchange = () => F.skipBots = bots.checked;
+
+  const radio = (value, text) => {
+    const r = el("input", { type: "radio", name: "kmode", value, checked: F.mode === value ? "" : false });
+    r.onchange = () => { F.mode = value; }; return el("label", { class: "radio" }, r, text);
+  };
+  const body = () => ({ mode: F.mode, count: Number(F.count), order: F.order, skipBots: F.skipBots, userIds: [...K.selected], reason: F.reason });
+
+  const confirmInput = el("input", { placeholder: "Type KICK to confirm" });
+  const startBtn = el("button", { class: "btn bad", onclick: () => run(async () => {
+    if (confirmInput.value.trim() !== "KICK") throw new Error("Type KICK in the confirmation field first.");
+    const pv = await api(`/guild/${guildId}/mass-kick/preview`, "POST", body());
+    if (!confirm(`Really kick ${pv.willKick} members from this server? This cannot be undone.`)) return;
+    await api(`/guild/${guildId}/mass-kick`, "POST", { ...body(), confirm: "KICK" });
+    confirmInput.value = ""; watchKick(out);
+  }) }, "👢 Start kicking");
+
+  const previewBtn = el("button", { class: "btn ghost", onclick: () => run(async () => {
+    const pv = await api(`/guild/${guildId}/mass-kick/preview`, "POST", body());
+    const s = pv.skipped;
+    out.replaceChildren(el("div", { class: "item" },
+      el("b", {}, `${pv.willKick} members would be kicked`), el("span", { class: "hint" }, `  (of ${pv.memberCount} total)`),
+      el("div", { class: "stat" },
+        el("span", { class: "pill wl" }, `✅ ${s.whitelist} whitelisted`), el("span", { class: "pill prot" }, `👑 ${s.owner} owner`), el("span", { class: "pill prot" }, `🛡️ ${s.admin} admins`),
+        el("span", { class: "pill prot" }, `🔒 ${s.unkickable} not kickable`), el("span", { class: "pill bot" }, `🤖 ${s.bot} bots skipped`)),
+      pv.sample.length ? el("p", { class: "hint" }, "Examples: " + pv.sample.join(", ") + (pv.willKick > pv.sample.length ? " …" : "")) : ""
+    ));
+  }) }, "🔍 Preview (kicks nobody)");
+
+  const card = el("div", { class: "card warn" },
+    el("h2", {}, "👢 Kick members"),
+    el("p", { class: "hint" }, "Whitelisted people, the server owner, admins and members with a role above the bot are always skipped. Use the preview first."),
+    radio("all", "Kick ALL members (except whitelist / protected)"),
+    radio("count", "Kick only a number of members:"),
+    el("div", { class: "row" }, field("How many?", count), field("Which ones?", order)),
+    radio("selected", "Kick only the selected members from the list below"),
+    el("label", { class: "chk" }, bots, "Skip bots"),
+    field("Reason (optional, only visible in the audit log)", reason),
+    el("div", { class: "actions" }, previewBtn),
+    out,
+    field("Confirmation", confirmInput),
+    el("div", { class: "actions" }, startBtn)
+  );
+  if (!K.canKick) card.prepend(el("p", { style: "color:var(--bad)" }, "⚠️ The bot does not have the “Kick Members” permission on this server."));
+  watchKick(out, true);
+  return card;
+}
+
+function watchKick(out, quiet) {
+  clearInterval(K.poll);
+  const bar = el("div", { class: "bar" }, el("div"));
+  const info = el("p", {});
+  const cancel = el("button", { class: "btn ghost", onclick: () => run(() => api(`/guild/${guildId}/mass-kick/cancel`, "POST"), "Stopping …") }, "⏹ Stop");
+  const box = el("div", { class: "item" }, el("b", {}, "Kick progress"), bar, info, cancel);
+  let shownBox = false;
+  const tick = async () => {
+    let job; try { job = await api(`/guild/${guildId}/mass-kick/status`); } catch { return clearInterval(K.poll); }
+    if (!job || (quiet && !shownBox && job.status !== "running")) return clearInterval(K.poll);
+    if (!shownBox) { out.replaceChildren(box); shownBox = true; }
+    const pct = job.total ? Math.round(((job.done + job.failed) / job.total) * 100) : 100;
+    bar.firstChild.style.width = pct + "%";
+    const label = { running: "Running …", finished: "✅ Finished", cancelled: "⏹ Stopped", failed: "❌ Failed" }[job.status];
+    info.textContent = `${label} – ${job.done} kicked, ${job.failed} failed, ${job.total} planned.` + (job.errors.length ? " Errors: " + job.errors.join(" | ") : "");
+    cancel.classList.toggle("hidden", job.status !== "running");
+    if (job.status !== "running") { clearInterval(K.poll); if (!quiet || true) toast(label + ` (${job.done} kicked)`); }
+  };
+  K.poll = setInterval(tick, 1500); tick();
+}
+
+// ---------- Bestehende Funktionen ----------
+function renderFuncs(v) {
+  const welcome = el("textarea", { style: "min-height:120px" }, G.welcomeMessage);
+  v.append(el("div", { class: "card" },
+    el("h2", {}, "Ticket welcome message"),
+    el("p", { class: "hint" }, "Sent in new Ticket King tickets. {user} = mention, {username} = name. Leave empty = off."),
+    welcome,
+    el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => run(() => api(`/guild/${guildId}/welcome`, "PUT", { message: welcome.value }), "✅ Saved") }, "Save"))
+  ));
+
+  const text = el("input", { value: G.bot.activityText });
+  const type = el("select", {}, [[0, "Playing"], [2, "Listening to"], [3, "Watching"], [5, "Competing in"]].map(([k, n]) => el("option", { value: k }, n)));
+  type.value = String(G.bot.activityType);
+  v.append(el("div", { class: "card" },
+    el("h2", {}, "Bot status"),
+    el("div", { class: "row" }, field("Activity", type), field("Text", text)),
+    el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => run(async () => { G.bot = await api("/bot", "PUT", { activityText: text.value, activityType: type.value }); }, "✅ Status changed") }, "Save"))
+  ));
+
+  const ch = channelSelect("", false), roles = roleChecks([]);
+  v.append(el("div", { class: "card" },
+    el("h2", {}, "Post support ticket panel"),
+    el("p", { class: "hint" }, "Like /ticketpanel: posts the panel (support, reports, …) in a channel of your choice."),
+    field("Channel", ch), el("label", {}, "Staff roles with access"), roles,
+    el("div", { class: "actions" }, el("button", { class: "btn", onclick: () => run(() => api(`/guild/${guildId}/post-ticketpanel`, "POST", { channelId: ch.value, roleIds: roles.values() }), "✅ Panel posted") }, "Post panel"))
+  ));
+}
+
+boot();
+</script>
+</body>
+</html>

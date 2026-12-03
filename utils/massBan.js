@@ -1,6 +1,10 @@
 const { randomUUID } = require("node:crypto");
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits } = require("discord.js");
-const massKick = require("./massKick");
+const fs = require("node:fs");
+const path = require("node:path");
+const localMassKick = path.join(__dirname, "massKick.js");
+const rootMassKick = path.join(__dirname, "..", "massKick.js");
+const massKick = require(fs.existsSync(localMassKick) ? localMassKick : rootMassKick);
 
 const PREVIEW_TTL_MS = 5 * 60 * 1000;
 const BAN_DELAY_MS = 500;

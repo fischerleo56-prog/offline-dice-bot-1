@@ -2,6 +2,7 @@ const { Events, AttachmentBuilder, EmbedBuilder, PermissionFlagsBits } = require
 const ticketApplications = require("../utils/ticketApplications");
 const serverTickets = require("../utils/serverTickets");
 const shopTickets = require("../utils/shopTickets");
+const massBan = require("../utils/massBan");
 
 async function notifyApplicantByDM(interaction, application, status) {
     const messages = {
@@ -344,6 +345,10 @@ module.exports = {
 
     async execute(interaction) {
         try {
+            if (interaction.isButton() && interaction.customId.startsWith("massban:")) {
+                return await massBan.handleButton(interaction);
+            }
+
             if (interaction.customId?.startsWith("shop:")) {
                 return await shopTickets.handleInteraction(interaction);
             }
